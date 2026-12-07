@@ -21,7 +21,10 @@ export default function Certificates() {
   const [loading, setLoading] = useState(true);
   const [caExists, setCaExists] = useState(false);
   const [showIssue, setShowIssue] = useState(false);
+  const [showLE, setShowLE] = useState(false);
+  const [leForm, setLeForm] = useState({ domains: "", niceName: "" });
   const [busy, setBusy] = useState(false);
+  const [busyLE, setBusyLE] = useState(false);
   const [tab, setTab] = useState("local");
 
   const [form, setForm] = useState({
@@ -105,6 +108,34 @@ export default function Certificates() {
     }
   }
 
+  async function issueLE() {
+    const domains = leForm.domains.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+    if (domains.length === 0) return toast.error("Inserisci almeno un dominio");
+    setBusyLE(true);
+    try {
+      await api.issueLetsEncrypt({ domains, niceName: leForm.niceName.trim() || undefined });
+      toast.success("Certificato Let's Encrypt emesso su NPM");
+      setShowLE(false);
+      setLeForm({ domains: "", niceName: "" });
+      setTab("npm");
+      loadNpm();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusyLE(false);
+    }
+  }
+
+  async function renewLE(id) {
+    try {
+      await api.renewLetsEncrypt(id);
+      toast.success("Certificato rinnovato");
+      loadNpm();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
+
   async function push(id) {
     try {
       await api.pushCertToNpm(id, {});
@@ -137,14 +168,22 @@ export default function Certificates() {
             Firma certificati X.509 con la CA root, indipendentemente dai Proxy Host.
           </p>
         </div>
-        <button
-          className="btn-primary"
-          onClick={() => setShowIssue(true)}
-          disabled={!caExists}
-          title={!caExists ? "Configura prima una CA root" : ""}
-        >
-          <Icon name="plus" className="h-4 w-4" /> Emetti certificato
-        </button>
+        <div className="flex gap-2">
+          <button
+            className="btn-secondary"
+            onClick={() => setShowLE(true)}
+          >
+            <Icon name="globe" className="h-4 w-4" /> Let's Encrypt
+          </button>
+          <button
+            className="btn-primary"
+            onClick={() => setShowIssue(true)}
+            disabled={!caExists}
+            title={!caExists ? "Configura prima una CA root" : ""}
+          >
+            <Icon name="plus" className="h-4 w-4" /> Emetti certificato
+          </button>
+        </div>
       </div>
 
       {!caExists && (
@@ -266,6 +305,7 @@ export default function Certificates() {
                   <th className="px-4 py-3">Provider</th>
                   <th className="px-4 py-3">Domini</th>
                   <th className="px-4 py-3">Scadenza</th>
+                  <th className="px-4 py-3 text-right">Azioni</th>
                 </tr>
               </thead>
               <tbody>
@@ -278,6 +318,19 @@ export default function Certificates() {
                     </td>
                     <td className="px-4 py-3 text-slate-500">
                       {c.expires_on ? new Date(c.expires_on).toLocaleDateString() : "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-1">
+                        {c.provider === "letsencrypt" && (
+                          <button
+                            className="btn-secondary px-2 py-1 text-xs"
+                            onClick={() => renewLE(c.id)}
+                            title="Richiedi subito il rinnovo a Let's Encrypt"
+                          >
+                            <Icon name="refresh" className="h-3.5 w-3.5" /> Rinnova
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -373,6 +426,50 @@ export default function Certificates() {
               />
             )}
           </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={showLE}
+        title="Richiedi certificato Let's Encrypt"
+        onClose={() => setShowLE(false)}
+        footer={
+          <>
+            <button className="btn-secondary" onClick={() => setShowLE(false)}>
+              Annulla
+            </button>
+            <button className="btn-primary" onClick={issueLE} disabled={busyLE}>
+              {busyLE ? "Emissione in corso…" : "Richiedi certificato"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field
+            label="Domini *"
+            hint="Uno o più domini separati da virgola o a capo. La porta 80 di ogni dominio deve raggiungere NPM (validazione HTTP-01)."
+          >
+            <textarea
+              className="input"
+              rows={3}
+              placeholder={"esempio.it\nwww.esempio.it"}
+              value={leForm.domains}
+              onChange={(e) => setLeForm({ ...leForm, domains: e.target.value })}
+            />
+          </Field>
+          <Field label="Nome leggibile (opzionale)">
+            <input
+              className="input"
+              placeholder="Es. Certificato produzione"
+              value={leForm.niceName}
+              onChange={(e) => setLeForm({ ...leForm, niceName: e.target.value })}
+            />
+          </Field>
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+            Il certificato viene emesso e salvato direttamente in Nginx Proxy Manager.
+            L'email di registrazione Let's Encrypt è quella del tuo account NPM.
+            L'operazione può richiedere fino a un minuto.
+          </p>
         </div>
       </Modal>
     </div>

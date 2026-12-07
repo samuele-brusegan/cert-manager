@@ -59,6 +59,8 @@ export const api = {
   issueCert: (data) => req("POST", "/certs", data),
   deleteCert: (id) => req("DELETE", `/certs/${id}`),
   pushCertToNpm: (id, data) => req("POST", `/certs/${id}/push-to-npm`, data),
+  issueLetsEncrypt: (data) => req("POST", "/certs/letsencrypt", data),
+  renewLetsEncrypt: (id) => req("POST", `/certs/letsencrypt/${id}/renew`),
   certDownloadUrl: (id, file) => `/api/certs/${id}/download?file=${file}`,
 
   // NPM

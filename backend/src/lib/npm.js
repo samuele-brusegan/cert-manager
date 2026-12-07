@@ -44,7 +44,7 @@ function explainNetworkError(err, url) {
 
   let detail = "";
   if (cause?.name === "TimeoutError" || code === "ABORT_ERR" || err?.name === "TimeoutError") {
-    detail = `Timeout dopo ${NPM_TIMEOUT}ms: NPM non ha risposto.`;
+    detail = `Timeout dopo ${timeoutMs}ms: NPM non ha risposto.`;
   } else if (code && hints[code]) {
     detail = `${hints[code]} (codice: ${code})`;
   } else if (code) {
@@ -60,12 +60,12 @@ function explainNetworkError(err, url) {
 }
 
 // fetch con timeout + gestione errori di rete diagnostica.
-async function npmFetch(url, options = {}) {
+async function npmFetch(url, options = {}, timeoutMs = NPM_TIMEOUT) {
   const started = Date.now();
   try {
     const res = await fetch(url, {
       ...options,
-      signal: AbortSignal.timeout(NPM_TIMEOUT),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     console.log(
       `[npm] ${options.method || "GET"} ${url} -> ${res.status} (${Date.now() - started}ms)`,
@@ -155,7 +155,7 @@ async function getToken(npm) {
 }
 
 // Richiesta autenticata generica verso l'API NPM.
-async function request(method, endpoint, body) {
+async function request(method, endpoint, body, timeoutMs) {
   const npm = await getConfig();
   let token = await getToken(npm);
 
@@ -167,7 +167,7 @@ async function request(method, endpoint, body) {
         "Content-Type": "application/json",
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    }, timeoutMs);
 
   let res = await doFetch(token);
   // Se il token è scaduto/invalido, riautentica una volta.
@@ -271,6 +271,29 @@ export function disableProxyHost(id) {
 
 export function listCertificates() {
   return request("GET", "/api/nginx/certificates");
+}
+
+// Richiede a NPM un certificato Let's Encrypt per i domini indicati.
+// NPM esegue automaticamente la validazione HTTP-01 (genera la config
+// temporanea, chiama certbot e la rimuove). L'email di registrazione LE
+// è quella dell'account NPM. L'operazione può richiedere fino a ~2 minuti.
+export function requestLetsEncryptCertificate({ domainNames, niceName }) {
+  return request(
+    "POST",
+    "/api/nginx/certificates",
+    {
+      provider: "letsencrypt",
+      nice_name: niceName || domainNames.join(", "),
+      domain_names: domainNames,
+      meta: { letsencrypt_agree: true, dns_challenge: false },
+    },
+    120_000,
+  );
+}
+
+// Forza il rinnovo di un certificato Let's Encrypt esistente su NPM.
+export function renewLetsEncryptCertificate(id) {
+  return request("POST", `/api/nginx/certificates/${id}/renew`, undefined, 120_000);
 }
 
 // Carica un certificato custom su NPM (cert + chiave) e restituisce l'id.

@@ -5,9 +5,45 @@ import {
   getCertificateFiles,
   deleteCertificate,
 } from "../lib/ca.js";
-import { uploadCustomCertificate } from "../lib/npm.js";
+import { uploadCustomCertificate, requestLetsEncryptCertificate, renewLetsEncryptCertificate } from "../lib/npm.js";
 
 const router = Router();
+
+// Richiede a NPM un certificato Let's Encrypt per produzione (HTTP-01).
+// body: { domains: "a.com, b.com" | ["a.com"], niceName?: string }
+router.post("/letsencrypt", async (req, res, next) => {
+  try {
+    const raw = req.body?.domains;
+    const list = Array.isArray(raw) ? raw : String(raw || "").split(/[\s,]+/);
+    const domains = [...new Set(list.map((d) => String(d).trim().toLowerCase()).filter(Boolean))];
+    if (domains.length === 0) {
+      return res.status(400).json({ error: "Inserisci almeno un dominio" });
+    }
+    for (const d of domains) {
+      if (d.includes("*")) {
+        return res.status(400).json({ error: `Wildcard non supportato da Let's Encrypt HTTP-01: ${d}` });
+      }
+      if (!/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(d)) {
+        return res.status(400).json({ error: `Dominio non valido: ${d}` });
+      }
+    }
+    const niceName = String(req.body?.niceName || "").trim();
+    const certificate = await requestLetsEncryptCertificate({ domainNames: domains, niceName });
+    res.status(201).json({ certificate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Forza il rinnovo di un certificato Let's Encrypt su NPM.
+router.post("/letsencrypt/:id/renew", async (req, res, next) => {
+  try {
+    const certificate = await renewLetsEncryptCertificate(req.params.id);
+    res.json({ certificate });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Lista dei certificati emessi localmente.
 router.get("/", async (req, res, next) => {
